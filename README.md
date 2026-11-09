@@ -145,6 +145,10 @@ database.rules.json             Realtime Database security rules
 | 9 | RecyclerView, adapters, custom items, custom views | `MediaAdapter` and `MediaEntityAdapter` with a custom `item_media` layout, appended pages, a custom `ImageLoader` with an LruCache, and `RatingRingView`, a custom `View` drawn with Canvas and used on the details screen |
 | 10 | Service, receivers, ContentProvider, permissions | `PendingRequestService` posts notifications. `ConnectivityReceiver` is registered at runtime and `RequestsReadyReceiver` is declared in the manifest. `MediaContentProvider` exposes My List read-only. "Invite a Friend" reads the chosen contact from the system contacts provider (`ContactsContract`) through the picker, so no broad permission is needed. `POST_NOTIFICATIONS` is requested at runtime. |
 | 11 | Networking, JSON, databases, Firebase | TMDB calls parsed with `org.json`. Room for local data. Firebase Auth, Firestore and Realtime Database. |
+| 12 | Divide & Conquer (Merge Sort) | `util/ListSorter.java` sorts My List by rating/year/title/recently added; reachable from the My List **Sort list…** menu. |
+| 13 | Dynamic Programming (0/1 Knapsack) | `util/WatchPlanner.java` implements a DP table for **Plan my night**, choosing titles that maximize rating under a time budget; reachable from the My List menu. |
+| 14 | SSSP (Dijkstra's Algorithm) | `util/WatchPathRecommender.java` computes shortest-path distances over a title-similarity graph for **Suggest next**; reachable from the My List menu. |
+| 15 | MST (Prim's Algorithm) | `util/WatchPathRecommender.java` builds a minimum-spanning tree for the **Marathon order** feature; reachable from the My List menu. |
 
 ---
 

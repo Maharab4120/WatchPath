@@ -49,6 +49,32 @@
     <string name="trailer_none">No trailer available for this title</string>
 
     <string name="menu_share">Share</string>
+
+    <!-- Algorithms / smart list tools -->
+    <string name="menu_sort">Sort list…</string>
+    <string name="menu_plan_night">Plan my night (DP)</string>
+    <string name="menu_marathon_order">Marathon order (MST)</string>
+    <string name="menu_suggest_next">Suggest next (Dijkstra)</string>
+    <string name="sort_dialog_title">Sort My List (Merge Sort)</string>
+    <string name="sort_recent">Recently added</string>
+    <string name="sort_rating">Rating (high to low)</string>
+    <string name="sort_year">Year (new to old)</string>
+    <string name="sort_title">Title (A–Z)</string>
+    <string name="plan_dialog_title">Plan my night (0/1 Knapsack DP)</string>
+    <string name="plan_budget_hint">Available minutes (e.g. 180)</string>
+    <string name="plan_action">Plan</string>
+    <string name="plan_no_items">No titles in this tab to plan.</string>
+    <string name="plan_result_title">DP watch plan</string>
+    <string name="plan_result_summary">Fits %1$d min, score %2$.1f/10 (budget %3$d min)</string>
+    <string name="plan_result_empty">No titles fit in that budget.</string>
+    <string name="marathon_title">Marathon order (Prim’s MST)</string>
+    <string name="marathon_result_summary">MST mood-jump cost: %1$.2f</string>
+    <string name="marathon_need_more">Add at least 2 titles to build a marathon order.</string>
+    <string name="suggest_title">Suggested next (Dijkstra)</string>
+    <string name="suggest_pick_source">Pick a starting title</string>
+    <string name="suggest_result_summary">Closest picks from “%1$s” (shortest-path distance)</string>
+    <string name="suggest_need_more">Add at least 2 titles to get suggestions.</string>
+    <string name="algo_no_list">Your list is empty for this tab.</string>
     <string name="share_chooser_title">Share via</string>
     <string name="share_message">%1$s (%2$s) — watch it on WatchPath</string>
     <string name="share_message_no_year">%1$s — watch it on WatchPath</string>

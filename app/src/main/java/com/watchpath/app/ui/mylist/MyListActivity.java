@@ -19,7 +19,6 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import android.content.IntentFilter;
-import android.view.View;
 
 import com.watchpath.app.data.remote.CloudListSync;
 import com.watchpath.app.receiver.ConnectivityReceiver;
@@ -36,17 +35,24 @@ import com.watchpath.app.data.local.MediaEntity;
 import com.watchpath.app.databinding.ActivityMyListBinding;
 import com.watchpath.app.ui.BaseActivity;
 import com.watchpath.app.ui.details.DetailsActivity;
+import com.watchpath.app.util.ListSorter;
+import com.watchpath.app.util.WatchPathRecommender;
+import com.watchpath.app.util.WatchPlanner;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import android.content.Intent;
+import android.text.InputType;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.widget.EditText;
 import android.widget.Toast;
 
-import com.watchpath.app.R;
+import androidx.appcompat.app.AlertDialog;
+
 import com.watchpath.app.service.PendingRequestService;
 
 /**
@@ -71,6 +77,8 @@ public class MyListActivity extends BaseActivity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private String currentTab = "All";
+    private ListSorter.SortBy currentSort = ListSorter.SortBy.RECENTLY_ADDED;
+    private List<MediaEntity> currentItems = new ArrayList<>();
     private ConnectivityReceiver connectivityReceiver;
     private PowerStateReceiver powerStateReceiver;
     @Override
@@ -134,11 +142,15 @@ public class MyListActivity extends BaseActivity {
             List<MediaEntity> rows = readRows(c);
             if (c != null) c.close();
 
+            // Divide & Conquer: merge sort the list by the selected ordering.
+            List<MediaEntity> sorted = ListSorter.sort(rows, currentSort);
+
             mainHandler.post(() -> {
-                Log.d(TAG, "Tab \"" + tab + "\" -> " + rows.size() + " rows via ContentProvider");
-                adapter.submitList(rows);
-                binding.textEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
-                binding.recyclerMyList.setVisibility(rows.isEmpty() ? View.GONE : View.VISIBLE);
+                Log.d(TAG, "Tab \"" + tab + "\" -> " + sorted.size() + " rows via ContentProvider");
+                currentItems = new ArrayList<>(sorted);
+                adapter.submitList(sorted);
+                binding.textEmpty.setVisibility(sorted.isEmpty() ? View.VISIBLE : View.GONE);
+                binding.recyclerMyList.setVisibility(sorted.isEmpty() ? View.GONE : View.VISIBLE);
             });
         });
     }
@@ -227,6 +239,7 @@ public class MyListActivity extends BaseActivity {
                 if (removed == null) return;
 
                 adapter.removeAt(position);
+                currentItems.remove(removed);
                 updateEmptyState();
                 deleteWithUndo(removed);
             }
@@ -276,7 +289,20 @@ public class MyListActivity extends BaseActivity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == R.id.action_check_updates) {
+        int id = item.getItemId();
+        if (id == R.id.action_sort) {
+            showSortDialog();
+            return true;
+        } else if (id == R.id.action_plan_night) {
+            showPlanNightDialog();
+            return true;
+        } else if (id == R.id.action_marathon_order) {
+            showMarathonOrder();
+            return true;
+        } else if (id == R.id.action_suggest_next) {
+            showSuggestNextDialog();
+            return true;
+        } else if (id == R.id.action_check_updates) {
             // Foreground service: show tray progress while it checks.
             ContextCompat.startForegroundService(
                     this, new Intent(this, PendingRequestService.class));
@@ -284,6 +310,185 @@ public class MyListActivity extends BaseActivity {
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    // ------------------------------------------------------------------
+    // Divide & Conquer: Merge Sort (user-selected ordering)
+    // ------------------------------------------------------------------
+    private void showSortDialog() {
+        final String[] labels = {
+                getString(R.string.sort_recent),
+                getString(R.string.sort_rating),
+                getString(R.string.sort_year),
+                getString(R.string.sort_title)
+        };
+        final ListSorter.SortBy[] values = {
+                ListSorter.SortBy.RECENTLY_ADDED,
+                ListSorter.SortBy.RATING_DESC,
+                ListSorter.SortBy.YEAR_DESC,
+                ListSorter.SortBy.TITLE_ASC
+        };
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == currentSort) { checked = i; break; }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sort_dialog_title)
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    currentSort = values[which];
+                    loadList();
+                    d.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Dynamic Programming: 0/1 Knapsack watch planner
+    // ------------------------------------------------------------------
+    private void showPlanNightDialog() {
+        if (currentItems.isEmpty()) {
+            Toast.makeText(this, R.string.plan_no_items, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint(R.string.plan_budget_hint);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        input.setPadding(pad, pad / 2, pad, pad / 2);
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.plan_dialog_title)
+                .setView(input)
+                .setPositiveButton(R.string.plan_action, (d, w) -> {
+                    int budget = parsePositiveInt(input.getText().toString(), 180);
+                    runKnapsackPlan(budget);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void runKnapsackPlan(final int budgetMinutes) {
+        final List<MediaEntity> snapshot = new ArrayList<>(currentItems);
+        executor.execute(() -> {
+            final WatchPlanner.PlanResult result = WatchPlanner.plan(snapshot, budgetMinutes);
+            mainHandler.post(() -> showPlanResult(result, budgetMinutes));
+        });
+    }
+
+    private void showPlanResult(WatchPlanner.PlanResult result, int budgetMinutes) {
+        if (result.picks.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.plan_result_title)
+                    .setMessage(R.string.plan_result_empty)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return;
+        }
+        StringBuilder msg = new StringBuilder();
+        msg.append(getString(R.string.plan_result_summary,
+                result.totalMinutes, (result.totalValue / 10.0), budgetMinutes));
+        msg.append("\n\n");
+        for (int i = 0; i < result.picks.size(); i++) {
+            MediaEntity e = result.picks.get(i);
+            msg.append(i + 1).append(". ").append(e.title);
+            msg.append(" (").append(WatchPlanner.estimateMinutes(e)).append(" min, ");
+            msg.append(String.format(Locale.US, "★%.1f", e.rating)).append(")\n");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.plan_result_title)
+                .setMessage(msg.toString())
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // MST (Prim): marathon order minimizing mood jumps
+    // ------------------------------------------------------------------
+    private void showMarathonOrder() {
+        if (currentItems.size() < 2) {
+            Toast.makeText(this, R.string.marathon_need_more, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Let the user pick the starting title, then run Prim's MST.
+        final String[] names = new String[currentItems.size()];
+        for (int i = 0; i < currentItems.size(); i++) names[i] = currentItems.get(i).title;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.suggest_pick_source)
+                .setItems(names, (d, which) -> runMarathon(currentItems.get(which)))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void runMarathon(final MediaEntity start) {
+        final List<MediaEntity> snapshot = new ArrayList<>(currentItems);
+        executor.execute(() -> {
+            final WatchPathRecommender.PathResult result =
+                    WatchPathRecommender.primMarathonOrder(snapshot, start);
+            mainHandler.post(() -> showPathResult(
+                    getString(R.string.marathon_title),
+                    getString(R.string.marathon_result_summary, result.totalCost),
+                    result.ordered));
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // SSSP (Dijkstra): suggest closest next titles from a chosen source
+    // ------------------------------------------------------------------
+    private void showSuggestNextDialog() {
+        if (currentItems.size() < 2) {
+            Toast.makeText(this, R.string.suggest_need_more, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] names = new String[currentItems.size()];
+        for (int i = 0; i < currentItems.size(); i++) names[i] = currentItems.get(i).title;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.suggest_pick_source)
+                .setItems(names, (d, which) -> runSuggestions(currentItems.get(which)))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void runSuggestions(final MediaEntity source) {
+        final List<MediaEntity> snapshot = new ArrayList<>(currentItems);
+        executor.execute(() -> {
+            final WatchPathRecommender.PathResult result =
+                    WatchPathRecommender.dijkstraSuggestions(snapshot, source, 10);
+            mainHandler.post(() -> showPathResult(
+                    getString(R.string.suggest_title),
+                    getString(R.string.suggest_result_summary, source.title),
+                    result.ordered));
+        });
+    }
+
+    private void showPathResult(String title, String summary, List<MediaEntity> ordered) {
+        if (ordered == null || ordered.isEmpty()) {
+            Toast.makeText(this, R.string.algo_no_list, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder msg = new StringBuilder();
+        msg.append(summary).append("\n\n");
+        for (int i = 0; i < ordered.size(); i++) {
+            MediaEntity e = ordered.get(i);
+            msg.append(i + 1).append(". ").append(e.title);
+            if (e.year != null && !e.year.isEmpty()) msg.append(" (").append(e.year).append(")");
+            msg.append("  ").append(String.format(Locale.US, "★%.1f", e.rating));
+            msg.append("\n");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(msg.toString())
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private static int parsePositiveInt(String raw, int fallback) {
+        try {
+            int v = Integer.parseInt(raw.trim());
+            return v > 0 ? v : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
     }
     @Override
     protected void onStart() {
